@@ -1,1 +1,124 @@
-<script>App.register('practice', { open: function (root) { root.innerHTML = '<p class="muted">กำลังพัฒนา</p>'; } });</script>
+<script>
+App.register('practice', {
+  part: '',
+  open: function (root) { this.root = root; this.home(); },
+  home: function () {
+    var self = this;
+    var parts = [['', 'ทุกภาค']].concat(Object.keys(PART_SHORT).map(function (k) { return [k, PART_SHORT[k]]; }));
+    self.root.innerHTML =
+      '<div class="chips" id="prParts">' + parts.map(function (p) { return '<span class="chip' + (p[0] === self.part ? ' on' : '') + '" data-p="' + p[0] + '">' + p[1] + '</span>'; }).join('') + '</div>' +
+      '<div class="modes" style="margin-top:10px">' +
+      '<button class="mode" data-m="mcq"><b>ลองทาย</b><small>อ่านข้อเท็จจริง แล้วทายว่าศาลวินิจฉัยอย่างไร</small></button>' +
+      '<button class="mode" data-m="essay"><b>เขียนตอบ</b><small>เขียนแบบข้อสอบจริง ให้ AI ตรวจ</small></button>' +
+      '<button class="mode" data-m="flash"><b>แฟลชการ์ด</b><small>ท่องตัวบทมาตราสำคัญ</small></button>' +
+      '<button class="mode" data-m="review"><b>ทบทวนข้อผิด</b><small id="prRev">…</small></button></div>' +
+      '<h3>สถิติ</h3><div class="stat" id="prStat"><div><b>–</b>ทำแล้ว</div><div><b>–</b>ถูก</div><div><b>–</b>จุดอ่อน</div></div>';
+    $all('#prParts .chip').forEach(function (c) { c.onclick = function () { self.part = c.dataset.p; self.home(); }; });
+    $all('.mode').forEach(function (b) { b.onclick = function () { self[{ mcq: 'startMcq', essay: 'startEssay', flash: 'startFlash', review: 'startReview' }[b.dataset.m]](); }; });
+    api('getStats').then(function (s) {
+      var pct = s.total ? Math.round(s.correct / s.total * 100) + '%' : '–';
+      $('#prStat').innerHTML = '<div><b>' + s.total + '</b>ทำแล้ว</div><div><b>' + pct + '</b>ตอบถูก</div><div><b style="font-size:1rem">' + (s.weakestPart ? PART_SHORT[s.weakestPart] : '–') + '</b>จุดอ่อน</div>';
+      $('#prRev').textContent = s.reviewCount ? 'มี ' + s.reviewCount + ' ข้อรอทบทวน' : 'ยังไม่มีข้อที่ตอบผิด';
+      if (!s.verifiedMcq) self.root.insertAdjacentHTML('afterbegin', '<div class="card muted">ยังไม่มีข้อสอบที่ยืนยันแล้ว เริ่มที่แท็บ "นำเข้า" แล้วตรวจที่แท็บ "ตรวจข้อสอบ"</div>');
+    }).catch(fail);
+  },
+  backBtn: '<button class="btn alt sm" id="prBack">← กลับ</button>',
+  bindBack: function () { var self = this; $('#prBack').onclick = function () { self.home(); }; },
+
+  /* ---------- ปรนัย ---------- */
+  startMcq: function () { this.runMcq({ part: this.part, n: 10, mode: 'random' }, 'ลองทาย'); },
+  startReview: function () { this.runMcq({ part: this.part, n: 20, mode: 'review' }, 'ทบทวนข้อผิด'); },
+  runMcq: function (opts, title) {
+    var self = this;
+    self.root.innerHTML = '<p class="muted">กำลังโหลด…</p>';
+    api('getMcqBatch', opts).then(function (items) {
+      if (!items.length) { self.root.innerHTML = self.backBtn + '<div class="card">' + (opts.mode === 'review' ? 'ไม่มีข้อรอทบทวน 🎉' : 'ยังไม่มีข้อสอบในหมวดนี้') + '</div>'; self.bindBack(); return; }
+      self.items = items; self.i = 0; self.right = 0; self.title = title; self.showMcq();
+    }).catch(fail);
+  },
+  showMcq: function () {
+    var self = this, it = self.items[self.i];
+    self.root.innerHTML = '<div class="row">' + self.backBtn + '<span class="grow"></span><span class="muted">' + self.title + ' ข้อ ' + (self.i + 1) + '/' + self.items.length + '</span></div>' +
+      '<div class="card"><div><span class="tag">' + (PART_SHORT[it.part] || '') + (it.category ? ' · ' + esc(it.category) : '') + '</span>' + sourceTag(it.sourceLevel) + '</div>' +
+      '<div class="muted">ฎ.' + esc(it.dekaNo) + (it.sections.length ? ' · ม.' + esc(it.sections.join(', ')) : '') + '</div>' +
+      '<div class="facts">' + esc(it.facts) + '</div><div class="q">' + esc(it.question) + '</div>' +
+      it.options.map(function (o, k) { return '<button class="opt" data-k="' + k + '">' + esc(o) + '</button>'; }).join('') +
+      '<div id="prAns"></div></div>';
+    self.bindBack();
+    $all('.opt').forEach(function (b) {
+      b.onclick = function () {
+        $all('.opt').forEach(function (x) { x.disabled = true; });
+        api('submitMcq', it.id, it.options[Number(b.dataset.k)]).then(function (r) {
+          if (r.correct) self.right++;
+          $all('.opt').forEach(function (x) { if (x.textContent === r.answerText) x.classList.add('right'); });
+          if (!r.correct) b.classList.add('wrong');
+          $('#prAns').innerHTML = '<div class="answer"><b style="color:' + (r.correct ? 'var(--ok)' : 'var(--bad)') + '">' + (r.correct ? 'ถูกต้อง' : 'ยังไม่ถูก') + '</b>' +
+            '<p>' + esc(r.explanation) + '</p><h3>ศาลฎีกาวินิจฉัย</h3><p>' + esc(r.ruling) + '</p>' +
+            '<div class="facts"><b>หลักจำ:</b> ' + esc(r.principle) + '</div>' +
+            '<div class="row"><button class="btn alt sm" id="prClip">🎬 ทำคลิปจากฎีกานี้</button><span class="grow"></span><button class="btn" id="prNext">' + (self.i + 1 < self.items.length ? 'ข้อต่อไป →' : 'ดูผล') + '</button></div></div>';
+          $('#prClip').onclick = function () { App.show('video', r.caseId); };
+          $('#prNext').onclick = function () { self.i++; if (self.i < self.items.length) self.showMcq(); else self.mcqDone(); };
+        }).catch(fail);
+      };
+    });
+  },
+  mcqDone: function () {
+    this.root.innerHTML = '<div class="card" style="text-align:center"><div class="score">' + this.right + '/' + this.items.length + '</div><p>' + this.title + ' จบชุดแล้ว</p>' +
+      '<div class="row" style="justify-content:center"><button class="btn alt" id="prBack">กลับหน้าหลัก</button><button class="btn" id="prAgain">ทำชุดใหม่</button></div></div>';
+    var self = this; this.bindBack(); $('#prAgain').onclick = function () { self.title === 'ทบทวนข้อผิด' ? self.startReview() : self.startMcq(); };
+  },
+
+  /* ---------- เขียนตอบ ---------- */
+  startEssay: function () {
+    var self = this;
+    self.root.innerHTML = '<p class="muted">กำลังโหลด…</p>';
+    api('getEssay', { part: self.part }).then(function (e) {
+      if (!e) { self.root.innerHTML = self.backBtn + '<div class="card">ยังไม่มีโจทย์เขียนตอบที่ยืนยันแล้ว</div>'; self.bindBack(); return; }
+      self.root.innerHTML = '<div class="row">' + self.backBtn + '<span class="grow"></span><span class="tag">' + (PART_SHORT[e.part] || '') + '</span></div>' +
+        '<div class="card"><h3>โจทย์</h3><div class="facts" style="white-space:pre-wrap">' + esc(e.prompt) + '</div>' +
+        '<label>คำตอบของคุณ (วางหลัก → ปรับข้อเท็จจริง → สรุป, ควรอ้างมาตรา ' + e.keySectionsCount + ' มาตราขึ้นไป)</label>' +
+        '<textarea id="prEssay" placeholder="วินิจฉัย ..."></textarea><div class="row"><span class="muted grow" id="prCount">0 ตัวอักษร</span>' +
+        '<button class="btn" id="prGrade">ส่งให้ AI ตรวจ</button></div><div id="prResult"></div></div>';
+      self.bindBack();
+      $('#prEssay').oninput = function () { $('#prCount').textContent = this.value.replace(/\s/g, '').length + ' ตัวอักษร'; };
+      $('#prGrade').onclick = function (ev) {
+        ev.target.disabled = true; ev.target.textContent = 'กำลังตรวจ…';
+        api('gradeEssay', e.id, $('#prEssay').value).then(function (r) {
+          $('#prResult').innerHTML = '<div class="answer"><div class="row"><div class="score">' + r.score + '</div><div class="grow">คะแนนเต็ม 100</div></div>' +
+            '<div class="stat"><div><b>' + (r.verdictCorrect ? '✓' : '✗') + '</b>ธงคำตอบ</div><div><b>' + (r.missingSections.length ? '✗' : '✓') + '</b>อ้างมาตรา</div><div><b>' + (r.score >= 60 ? '✓' : '✗') + '</b>เหตุผล</div></div>' +
+            (r.missingSections.length ? '<p><b>มาตราที่ยังไม่ได้อ้าง:</b> ' + esc(r.missingSections.join(', ')) + '</p>' : '') +
+            (r.rubricScores.length ? '<p class="muted">' + r.rubricScores.map(function (x) { return esc(x.point) + ' ' + x.got + '/' + x.max; }).join(' · ') + '</p>' : '') +
+            '<h3>คำแนะนำ</h3><p style="white-space:pre-wrap">' + esc(r.feedback) + '</p>' +
+            '<h3>ธงคำตอบ</h3><p style="white-space:pre-wrap">' + esc(r.modelAnswer) + '</p>' +
+            '<h3>ศาลฎีกาวินิจฉัย (ฎ.' + esc(r.dekaNo) + ')</h3><p>' + esc(r.ruling) + '</p>' +
+            '<div class="row"><button class="btn alt sm" id="prClip">🎬 ทำคลิปจากฎีกานี้</button><span class="grow"></span><button class="btn" id="prNextEssay">โจทย์ถัดไป</button></div></div>';
+          $('#prClip').onclick = function () { App.show('video', r.caseId); };
+          $('#prNextEssay').onclick = function () { self.startEssay(); };
+        }).catch(fail).then(function () { ev.target.disabled = false; ev.target.textContent = 'ส่งให้ AI ตรวจ'; });
+      };
+    }).catch(fail);
+  },
+
+  /* ---------- แฟลชการ์ด ---------- */
+  startFlash: function () {
+    var self = this;
+    api('getFlashcards', { part: self.part }).then(function (cards) {
+      if (!cards.length) { self.root.innerHTML = self.backBtn + '<div class="card">ยังไม่มีแฟลชการ์ดที่ยืนยันแล้ว (สร้างได้ที่แท็บ "นำเข้า")</div>'; self.bindBack(); return; }
+      self.cards = cards; self.ci = 0; self.showFlash();
+    }).catch(fail);
+  },
+  showFlash: function () {
+    var self = this, c = self.cards[self.ci];
+    var html = esc(c.text);
+    (c.keywords || []).forEach(function (k) { html = html.split(esc(k)).join('<span class="kw hide">' + esc(k) + '</span>'); });
+    self.root.innerHTML = '<div class="row">' + self.backBtn + '<span class="grow"></span><span class="muted">' + (self.ci + 1) + '/' + self.cards.length + '</span></div>' +
+      '<div class="card flash"><h3>มาตรา ' + esc(c.section) + '</h3><div>' + html + '</div><p class="muted">แตะช่องสีเทาเพื่อเปิดคำ</p></div>' +
+      '<div class="row"><button class="btn alt" id="fPrev">← ก่อนหน้า</button><button class="btn alt" id="fShow">เปิดทั้งหมด</button><span class="grow"></span><button class="btn" id="fNext">ถัดไป →</button></div>';
+    self.bindBack();
+    $all('.kw').forEach(function (k) { k.onclick = function () { k.classList.toggle('hide'); }; });
+    $('#fShow').onclick = function () { $all('.kw').forEach(function (k) { k.classList.remove('hide'); }); };
+    $('#fPrev').onclick = function () { self.ci = (self.ci - 1 + self.cards.length) % self.cards.length; self.showFlash(); };
+    $('#fNext').onclick = function () { self.ci = (self.ci + 1) % self.cards.length; self.showFlash(); };
+  },
+});
+</script>
