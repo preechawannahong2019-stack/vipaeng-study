@@ -48,5 +48,5 @@ test('geminiTts sends voice config and returns pcm', () => {
   assert.equal(r.pcmBase64, 'AAAA');
   assert.equal(r.sampleRate, 24000);
   assert.equal(calls[0].body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore');
-  assert.match(calls[0].url, /gemini-2.5-flash-preview-tts/);
+  assert.match(calls[0].url, /gemini-3.1-flash-tts-preview/);
 });
