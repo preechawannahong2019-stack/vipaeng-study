@@ -1,0 +1,31 @@
+<script>
+/* ชุดภาพลายเส้นวาดใหม่ทั้งหมด: เส้นขาวบนพื้นโปร่ง viewBox 0 0 400 400 สีเน้นเหลือง */
+var CHAR_STYLE_ = 'fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"';
+var Y_ = '#F5C542';
+function svg_(body) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><g ' + CHAR_STYLE_ + '>' + body + '</g></svg>'; }
+function person_(extra, opts) {
+  opts = opts || {};
+  var body = opts.robe
+    ? '<path d="M120 380 L140 240 Q200 205 260 240 L280 380 Z" fill="#2C5240"/>'
+    : '<path d="M125 380 V280 Q130 235 200 230 Q270 235 275 280 V380" fill="#2C5240"/>';
+  return '<circle cx="200" cy="150" r="58" fill="#2C5240"/>' +
+    '<circle cx="180" cy="148" r="4" fill="#fff"/><circle cx="220" cy="148" r="4" fill="#fff"/>' +
+    '<path d="M184 178 Q200 188 216 178"/>' + (opts.hair || '<path d="M145 128 Q160 85 200 88 Q245 88 257 130"/>') + body + extra;
+}
+var CHARACTERS = {
+  plaintiff: svg_(person_('<rect x="250" y="270" width="80" height="100" rx="6" fill="' + Y_ + '" stroke="#fff"/><path d="M265 300 H315 M265 325 H315 M265 350 H300" stroke="#1F3B2D"/><path d="M240 300 Q250 290 262 300"/>')),
+  defendant: svg_(person_('<path d="M135 300 Q200 330 265 300 M135 315 Q200 345 265 315"/><path d="M160 120 L185 130 M240 120 L215 130"/>')),
+  judge: svg_(person_('<path d="M185 240 L200 290 L215 240" fill="#fff"/><path d="M190 250 V275 M210 250 V275" stroke="#1F3B2D" stroke-width="4"/>', { robe: true, hair: '<path d="M140 140 Q140 80 200 82 Q260 80 260 140"/><path d="M150 100 Q200 70 250 100"/>' }) +
+    '<g transform="translate(270 250) rotate(-30)"><rect x="0" y="0" width="70" height="34" rx="6" fill="' + Y_ + '" stroke="#fff"/><path d="M35 34 V110"/></g>'),
+  lawyer: svg_(person_('<path d="M200 235 L188 255 L200 330 L212 255 Z" fill="' + Y_ + '"/><rect x="40" y="300" width="80" height="62" rx="8"/><path d="M62 300 V288 H98 V300"/>')),
+  witness: svg_(person_('<path d="M262 270 L300 150"/><path d="M290 150 Q300 120 312 150" /><path d="M138 270 L120 340"/>')),
+  house: svg_('<path d="M70 200 L200 90 L330 200"/><rect x="100" y="190" width="200" height="160" fill="#2C5240"/><rect x="175" y="260" width="50" height="90" fill="' + Y_ + '" stroke="#fff"/><rect x="120" y="215" width="40" height="40"/><rect x="240" y="215" width="40" height="40"/><path d="M50 350 H350"/>'),
+  land: svg_('<path d="M50 300 L140 240 L350 250 L300 330 Z" fill="#2C5240"/><path d="M80 300 V270 M120 290 V262 M160 300 V275 M200 302 V278 M240 304 V280 M280 312 V286"/><path d="M80 278 H280"/><path d="M230 250 V120"/><path d="M230 125 L300 145 L230 165" fill="' + Y_ + '" stroke="#fff"/>'),
+  contract: svg_('<path d="M110 60 H260 L300 100 V350 H110 Z" fill="#2C5240"/><path d="M260 60 V100 H300"/><path d="M140 140 H270 M140 175 H270 M140 210 H270 M140 245 H230"/><path d="M150 310 Q170 280 185 305 T225 300 T265 290" stroke="' + Y_ + '"/>'),
+  money: svg_('<rect x="70" y="170" width="200" height="110" rx="10" fill="#2C5240"/><rect x="95" y="145" width="200" height="110" rx="10" fill="#2C5240"/><circle cx="195" cy="200" r="28"/><path d="M195 182 V218"/><circle cx="300" cy="300" r="40" fill="' + Y_ + '" stroke="#fff"/><circle cx="240" cy="325" r="32" fill="' + Y_ + '" stroke="#fff"/><path d="M300 285 V315 M240 312 V338" stroke="#1F3B2D"/>'),
+  court: svg_('<path d="M60 140 L200 60 L340 140 Z" fill="' + Y_ + '" stroke="#fff"/><path d="M70 140 H330"/><path d="M95 160 V300 M150 160 V300 M250 160 V300 M305 160 V300"/><path d="M60 310 H340 M45 340 H355"/><circle cx="200" cy="112" r="12" stroke="#1F3B2D"/>'),
+  document: svg_('<path d="M70 110 H170 L195 135 H330 V320 H70 Z" fill="#2C5240"/><path d="M70 160 H330"/><rect x="110" y="200" width="180" height="22" rx="6" fill="' + Y_ + '" stroke="none"/><path d="M110 260 H290 M110 290 H240"/>'),
+  car: svg_('<path d="M60 270 V230 L110 220 L150 160 H270 L310 220 L345 232 V270 Z" fill="#2C5240"/><path d="M160 175 L135 220 H290 L262 175 Z" fill="' + Y_ + '" stroke="#fff"/><circle cx="120" cy="280" r="32" fill="#1F3B2D"/><circle cx="290" cy="280" r="32" fill="#1F3B2D"/><circle cx="120" cy="280" r="10"/><circle cx="290" cy="280" r="10"/>'),
+};
+var CHARACTER_LABELS = { plaintiff: 'โจทก์', defendant: 'จำเลย', judge: 'ศาล', lawyer: 'ทนาย', witness: 'พยาน', house: 'บ้าน', land: 'ที่ดิน', contract: 'สัญญา', money: 'เงิน', court: 'ศาล', document: 'เอกสาร', car: 'รถ' };
+</script>

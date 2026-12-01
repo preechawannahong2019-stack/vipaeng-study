@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;700&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+  <?!= include('ui/Styles') ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">⚖️ ระบบเรียนรู้ <b>วิ.แพ่ง</b></div>
+    <nav class="tabs" id="tabs">
+      <button data-tab="practice" class="on">ฝึก</button>
+      <button data-tab="review">ตรวจข้อสอบ <span class="badge" id="pendingBadge"></span></button>
+      <button data-tab="ingest">นำเข้า</button>
+      <button data-tab="video">คลิป</button>
+      <button data-tab="settings">ตั้งค่า</button>
+    </nav>
+  </header>
+  <main>
+    <section id="tab-practice" class="tab on"></section>
+    <section id="tab-review" class="tab"></section>
+    <section id="tab-ingest" class="tab"></section>
+    <section id="tab-video" class="tab"></section>
+    <section id="tab-settings" class="tab"></section>
+  </main>
+  <div id="toast" class="toast"></div>
+  <?!= include('ui/App') ?>
+  <?!= include('ui/js/Timeline') ?>
+  <?!= include('ui/assets/Characters') ?>
+  <?!= include('ui/js/Renderer') ?>
+  <?!= include('ui/js/Recorder') ?>
+  <?!= include('ui/Practice') ?>
+  <?!= include('ui/Review') ?>
+  <?!= include('ui/Ingest') ?>
+  <?!= include('ui/VideoStudio') ?>
+  <?!= include('ui/Settings') ?>
+  <script>App.start();</script>
+</body>
+</html>

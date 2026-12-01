@@ -1,0 +1,119 @@
+<script>
+App.register('video', {
+  open: function (root, caseId) {
+    var self = this;
+    self.root = root;
+    root.innerHTML = '<h2>สร้างคลิปสรุปฎีกา</h2>' +
+      '<div class="card"><label>ค้นหาฎีกา (เลขฎีกา มาตรา หรือคำสำคัญ)</label><div class="row"><input type="text" id="vdQ" class="grow" placeholder="เช่น 7497/2568 หรือ ฟ้องซ้อน"><button class="btn sm" id="vdFind">ค้นหา</button></div>' +
+      '<div class="list" id="vdResults"></div>' +
+      '<p class="muted" style="margin-bottom:0">หรือวางคำพิพากษาฉบับเต็มของฎีกาใหม่ที่แท็บ "นำเข้า" ก่อน แล้วค้นหาที่นี่</p></div>' +
+      '<div id="vdWork"></div>';
+    $('#vdFind').onclick = function () { self.search($('#vdQ').value); };
+    $('#vdQ').onkeydown = function (e) { if (e.key === 'Enter') self.search(this.value); };
+    if (caseId) api('getCaseBrief', caseId).then(function (c) { if (c) self.pick(c); }).catch(fail);
+  },
+  search: function (q) {
+    var self = this;
+    api('searchCases', q).then(function (list) {
+      $('#vdResults').innerHTML = list.length ? list.map(function (c) {
+        return '<div class="item row"><div class="grow"><b>ฎ.' + esc(c.dekaNo) + '</b> <span class="tag">' + (PART_SHORT[c.part] || '') + '</span>' +
+          (c.hasFullText ? '<span class="tag ok">มีฉบับเต็ม</span>' : '<span class="tag warn">ยังไม่มีฉบับเต็ม</span>') +
+          '<div class="muted">' + esc(c.principle || c.category || '') + '</div></div><button class="btn alt sm" data-c="' + c.id + '">เลือก</button></div>';
+      }).join('') : '<p class="muted">ไม่พบ</p>';
+      $all('[data-c]').forEach(function (b) { b.onclick = function () { self.pick(list.filter(function (x) { return x.id === b.dataset.c; })[0]); }; });
+    }).catch(fail);
+  },
+  pick: function (c) {
+    var self = this;
+    self.caseBrief = c;
+    $('#vdResults').innerHTML = '';
+    $('#vdWork').innerHTML = '<div class="card"><h3>ฎ.' + esc(c.dekaNo) + '</h3><div class="muted">' + esc(c.principle || '') + '</div>' +
+      '<div class="steps" id="vdSteps"><span>เขียนบท</span><span>พากย์เสียง</span><span>ประกอบคลิป</span></div>' +
+      '<div id="vdFull"></div><button class="btn y" id="vdGo">🎬 สร้างคลิป</button> <span class="muted" id="vdMsg"></span>' +
+      '<div id="vdOut"></div></div>';
+    $('#vdGo').onclick = function () { self.run(); };
+  },
+  step: function (i, label) {
+    $all('#vdSteps span').forEach(function (s, k) { s.className = k < i ? 'done' : k === i ? 'on' : ''; });
+    if (label != null) $('#vdMsg').textContent = label;
+  },
+  run: function () {
+    var self = this, c = self.caseBrief;
+    $('#vdGo').disabled = true;
+    self.step(0, 'AI กำลังเขียนบทจากฎีกาฉบับเต็ม…');
+    api('startVideo', c.id).then(function (r) {
+      if (r.needFullText) {
+        $('#vdGo').disabled = false; self.step(-1, '');
+        $('#vdFull').innerHTML = '<div class="facts">ฎีกาเรื่องนี้ยังไม่มีข้อความฉบับเต็ม คลิปที่โพสต์ต้องเขียนจากฉบับเต็มเพื่อความถูกต้อง กรุณาวางคำพิพากษาฉบับเต็มด้านล่าง</div>' +
+          '<textarea id="vdFullText" placeholder="คำพิพากษาศาลฎีกาที่ ' + esc(r.dekaNo) + '"></textarea><button class="btn alt" id="vdSaveFull" style="margin:8px 0">บันทึกฉบับเต็ม แล้วสร้างคลิปต่อ</button>';
+        $('#vdSaveFull').onclick = function (ev) {
+          ev.target.disabled = true; ev.target.textContent = 'AI กำลังสรุปจากฉบับเต็ม…';
+          api('attachFullText', c.id, $('#vdFullText').value).then(function () { $('#vdFull').innerHTML = ''; App.setPending((Number($('#pendingBadge').textContent) || 0) + 1); self.run(); })
+            .catch(function (e) { fail(e); ev.target.disabled = false; ev.target.textContent = 'บันทึกฉบับเต็ม แล้วสร้างคลิปต่อ'; });
+        };
+        return;
+      }
+      self.videoId = r.videoId;
+      self.showScript(r.script);
+      var chain = Promise.resolve();
+      r.script.scenes.forEach(function (s, i) {
+        chain = chain.then(function () { self.step(1, 'กำลังพากย์เสียง ' + (i + 1) + '/5 (' + SCENE_LABELS_UI[s.id] + ')'); return api('synthesizeScene', r.videoId, i); });
+      });
+      return chain.then(function () { self.step(2, 'เตรียมประกอบคลิป…'); return api('getVideoBundle', r.videoId); }).then(function (b) { return self.compose(b); });
+    }).catch(function (e) { fail(e); $('#vdGo').disabled = false; });
+  },
+  showScript: function (script) {
+    $('#vdOut').innerHTML = '<details style="margin-top:10px"><summary>ดูบทพากย์</summary><pre class="script">' +
+      script.scenes.map(function (s) { return '【' + SCENE_LABELS_UI[s.id] + '】 ' + s.title + '\n' + s.narration; }).map(esc).join('\n\n') + '</pre></details>' +
+      '<label>ข้อความสำหรับโพสต์</label><pre class="script" id="vdPost">' + esc(script.postText) + '</pre><button class="btn alt sm" id="vdCopy">คัดลอกข้อความโพสต์</button>' +
+      '<div id="vdPlayer"></div>';
+    $('#vdCopy').onclick = function () { navigator.clipboard.writeText(script.postText).then(function () { toast('คัดลอกแล้ว'); }); };
+  },
+  compose: function (bundle) {
+    var self = this;
+    $('#vdPlayer').innerHTML = '<canvas class="preview" id="vdCanvas" width="1080" height="1920"></canvas>' +
+      '<div class="facts">ระหว่างอัด <b>อย่าสลับแท็บหรือพับจอ</b> คลิปยาวประมาณ ' + Math.round(bundle.durations.reduce(function (a, b) { return a + b; }, 0) + 2.5) + ' วินาที และจะใช้เวลาอัดเท่ากัน</div>' +
+      '<div class="row"><button class="btn" id="vdRec">⏺ อัดคลิป</button><span class="grow"></span><span class="muted" id="vdRecMsg"></span></div><div class="bar"><i id="vdBar"></i></div><div id="vdDone"></div>';
+    var canvas = $('#vdCanvas');
+    var tl = buildTimeline(bundle.script.scenes, bundle.durations);
+    return preloadAssets().then(function (assets) {
+      drawFrame(canvas.getContext('2d'), tl, bundle, assets, 0.6);
+      self.step(2, 'พร้อมอัดคลิป');
+      $('#vdRec').onclick = function (ev) {
+        ev.target.disabled = true; $('#vdDone').innerHTML = '';
+        recordVideo({
+          canvas: canvas, audioUrls: bundle.audio, durations: bundle.durations, total: tl.total,
+          onFrame: function (t) { drawFrame(canvas.getContext('2d'), tl, bundle, assets, t); },
+          onProgress: function (t) { $('#vdBar').style.width = Math.min(100, t / tl.total * 100) + '%'; $('#vdRecMsg').textContent = 'กำลังอัด ' + Math.floor(t) + '/' + Math.round(tl.total) + ' วินาที'; },
+        }).then(function (blob) {
+          self.step(3, 'เสร็จแล้ว');
+          var ext = /mp4/.test(blob.type) ? 'mp4' : 'webm';
+          var url = URL.createObjectURL(blob);
+          var name = 'ฎ.' + bundle.dekaNo.replace('/', '-') + '.' + ext;
+          $('#vdDone').innerHTML = '<video src="' + url + '" controls playsinline style="width:100%;max-width:300px;display:block;margin:10px auto;border-radius:12px"></video>' +
+            '<div class="row"><a class="btn" href="' + url + '" download="' + esc(name) + '">⬇ ดาวน์โหลด ' + ext.toUpperCase() + '</a>' +
+            (blob.size <= 45 * 1024 * 1024 ? '<button class="btn alt" id="vdSave">บันทึกลง Drive</button>' : '') +
+            '<span class="muted">ขนาด ' + (blob.size / 1048576).toFixed(1) + ' MB</span></div>' +
+            (blob.size > 45 * 1024 * 1024 ? '<p class="muted">ไฟล์ใหญ่เกิน 45MB บันทึกลง Drive ผ่านระบบไม่ได้ ใช้ปุ่มดาวน์โหลดแทน</p>' : '') +
+            (ext === 'webm' ? '<p class="muted">เบราว์เซอร์นี้อัดได้เฉพาะ WebM ถ้าแพลตฟอร์มไม่รับ ให้ใช้ Chrome รุ่นล่าสุดเพื่อให้ได้ MP4</p>' : '');
+          if ($('#vdSave')) $('#vdSave').onclick = function (e2) {
+            e2.target.disabled = true; e2.target.textContent = 'กำลังบันทึก…';
+            var fr = new FileReader();
+            fr.onload = function () {
+              api('saveVideoFile', self.videoId, dataUrlToBase64(fr.result), blob.type).then(function (r) {
+                e2.target.outerHTML = '<a class="btn alt" target="_blank" href="' + r.url + '">เปิดใน Drive</a>';
+              }).catch(function (er) { fail(er); e2.target.disabled = false; e2.target.textContent = 'บันทึกลง Drive'; });
+            };
+            fr.readAsDataURL(blob);
+          };
+        }).catch(function (e) {
+          if (e.message === 'TAB_HIDDEN') toast('หยุดอัดเพราะมีการสลับแท็บ/พับจอ กด "อัดคลิป" ใหม่ได้เลย', 6000);
+          else fail(e);
+          $('#vdRecMsg').textContent = '';
+        }).then(function () { ev.target.disabled = false; });
+      };
+    });
+  },
+});
+var SCENE_LABELS_UI = { hook: 'เปิดคดี', facts: 'ข้อเท็จจริง', issue: 'ประเด็น', ruling: 'ศาลวินิจฉัย', principle: 'หลักจำ' };
+</script>

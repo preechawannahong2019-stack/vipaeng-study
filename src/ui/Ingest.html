@@ -1,0 +1,128 @@
+<script>
+App.register('ingest', {
+  open: function (root) {
+    root.innerHTML =
+      '<h2>นำเข้าเนื้อหา</h2>' +
+      '<div class="card"><h3>1. คัดลอกไฟล์ทางลัดเข้า Drive ของฉัน</h3>' +
+      '<p class="muted">ไฟล์ในโฟลเดอร์ วิ.แพ่ง ส่วนใหญ่เป็นทางลัดไปยังไฟล์ของผู้อื่น ระบบอ่านได้ต้องคัดลอกมาก่อน (ทำครั้งเดียว)</p>' +
+      '<label>ลิงก์หรือ ID โฟลเดอร์ต้นทาง</label><input type="text" id="inSrc" value="1IPjJzkQaJ79tJN98vfhWmqn0NQ9YjVNz">' +
+      '<div class="row" style="margin-top:8px"><button class="btn" id="inCopy">คัดลอก</button><span class="muted" id="inCopyMsg"></span></div></div>' +
+      '<div class="card"><h3>2. อ่าน PDF และดึงฎีกา</h3>' +
+      '<div class="row"><button class="btn alt sm" id="inReg">ค้นหาไฟล์ PDF ใหม่</button><button class="btn sm" id="inAll">อ่านทุกไฟล์ที่ยังไม่อ่าน</button></div>' +
+      '<div class="list" id="inList"><p class="muted">กำลังโหลด…</p></div></div>' +
+      '<div class="card"><h3>3. ร่างข้อสอบจากฎีกา</h3>' +
+      '<p class="muted">AI ร่างข้อปรนัยและโจทย์เขียนตอบ ทุกข้อจะรอให้คุณตรวจในแท็บ "ตรวจข้อสอบ"</p>' +
+      '<button class="btn" id="inDraft">ร่างข้อสอบให้ฎีกาที่ยังไม่มี</button> <span class="muted" id="inDraftMsg"></span></div>' +
+      '<div class="card"><h3>เพิ่มฎีกาฉบับเต็มเอง</h3>' +
+      '<p class="muted">วางคำพิพากษาฉบับเต็ม (บรรทัดแรกควรมีเลขฎีกา) ระบบจะสรุปใหม่จากฉบับเต็มและติดป้าย "เทียบฉบับเต็มแล้ว"</p>' +
+      '<textarea id="inFull" placeholder="คำพิพากษาศาลฎีกาที่ ..../...."></textarea>' +
+      '<button class="btn" id="inFullBtn" style="margin-top:8px">บันทึกฉบับเต็ม</button></div>' +
+      '<div class="card"><h3>แฟลชการ์ดมาตรา</h3>' +
+      '<p class="muted">ระบุไฟล์ PDF ตัวบท ป.วิ.พ. ระบบจะคัดมาตราที่ฎีกาในคลังอ้างบ่อยที่สุดมาทำแฟลชการ์ด (ตรวจก่อนใช้)</p>' +
+      '<input type="text" id="inCode" placeholder="ลิงก์หรือ ID ไฟล์ PDF ตัวบท ป.วิ.พ.">' +
+      '<button class="btn alt" id="inCodeBtn" style="margin-top:8px">สร้างแฟลชการ์ด 50 มาตรา</button></div>';
+    var self = this;
+    var idOf = function (s) { var m = String(s).match(/[-\w]{25,}/); return m ? m[0] : s.trim(); };
+    $('#inCopy').onclick = function (ev) {
+      ev.target.disabled = true;
+      var loop = function () {
+        api('copyShortcutsToMyDrive', idOf($('#inSrc').value)).then(function (r) {
+          $('#inCopyMsg').textContent = 'คัดลอกแล้ว ' + r.copied + ' ไฟล์' + (r.done ? ' เสร็จสิ้น' : ' (ยังเหลือ ' + r.remainingFolders + ' โฟลเดอร์ กำลังทำต่อ…)');
+          if (!r.done) return loop();
+          if (r.skipped.length) toast('ข้ามไป ' + r.skipped.length + ' ไฟล์ (ไม่มีสิทธิ์เข้าถึง)', 5000);
+          return api('registerSources').then(function (n) { toast('พบ PDF ใหม่ ' + n + ' ไฟล์'); self.refresh(); });
+        });
+      };
+      loop().catch(fail).then(function () { ev.target.disabled = false; });
+    };
+    $('#inReg').onclick = function () { api('registerSources').then(function (n) { toast('พบ PDF ใหม่ ' + n + ' ไฟล์'); self.refresh(); }).catch(fail); };
+    $('#inAll').onclick = function () {
+      if (self.busy) return toast('กำลังอ่านไฟล์อยู่ รอให้เสร็จก่อน');
+      self.setBusy(true);
+      var todo = (self.sources || []).filter(function (s) { return s.status === 'new' || s.status === 'reading'; });
+      var failed = 0;
+      var chain = Promise.resolve();
+      todo.forEach(function (s) {
+        chain = chain.then(function () {
+          return self.readSource(s.id).catch(function (e) { failed++; console.error(s.name, e); });
+        });
+      });
+      chain.then(function () { self.setBusy(false); toast(failed ? 'อ่านเสร็จ แต่มี ' + failed + ' ไฟล์ที่ขัดข้อง กด "อ่าน" เพื่ออ่านต่อ' : 'อ่านครบแล้ว', 5000); self.refresh(); });
+    };
+    $('#inDraft').onclick = function (ev) {
+      ev.target.disabled = true;
+      var loop = function () {
+        return api('draftNextBatch', 4).then(function (r) {
+          $('#inDraftMsg').textContent = 'เหลืออีก ' + r.remaining + ' เรื่อง';
+          if (r.errors.length) { self.draftErrors = (self.draftErrors || []).concat(r.errors); toast('ร่างไม่สำเร็จ ' + self.draftErrors.length + ' เรื่อง (ดูรายการด้านล่าง)', 4000);
+            $('#inDraftMsg').insertAdjacentHTML('afterend', '<div class="muted">' + r.errors.map(esc).join('<br>') + '</div>'); }
+          if (r.remaining > 0) return loop();
+        });
+      };
+      loop().then(function () { toast('ร่างข้อสอบครบแล้ว ไปตรวจที่แท็บ "ตรวจข้อสอบ"'); return api('countPending'); })
+        .then(function (n) { App.setPending(n); }).catch(fail).then(function () { ev.target.disabled = false; });
+    };
+    $('#inFullBtn').onclick = function (ev) {
+      ev.target.disabled = true; ev.target.textContent = 'AI กำลังสรุปจากฉบับเต็ม…';
+      api('attachFullText', '', $('#inFull').value).then(function (c) {
+        toast('บันทึกฎีกา ' + c.dekaNo + ' แล้ว (รอตรวจ)'); $('#inFull').value = '';
+        return api('countPending').then(function (n) { App.setPending(n); });
+      }).catch(fail).then(function () { ev.target.disabled = false; ev.target.textContent = 'บันทึกฉบับเต็ม'; });
+    };
+    $('#inCodeBtn').onclick = function (ev) {
+      ev.target.disabled = true; ev.target.textContent = 'กำลังสร้าง…';
+      api('draftFlashcards', idOf($('#inCode').value), 50).then(function (n) { toast('ได้แฟลชการ์ด ' + n + ' ใบ (รอตรวจ)'); return api('countPending').then(App.setPending.bind(App)); })
+        .catch(fail).then(function () { ev.target.disabled = false; ev.target.textContent = 'สร้างแฟลชการ์ด 50 มาตรา'; });
+    };
+    this.refresh();
+  },
+  setBusy: function (on) {
+    this.busy = on;
+    $all('[data-read],[data-retry],#inAll,#inReg').forEach(function (b) { b.disabled = on; });
+  },
+  readSource: function (id) {
+    var self = this;
+    var row = $('#src-' + id);
+    var step = function () {
+      return api('extractNextChunk', id).then(function (r) {
+        if (r.transient) {
+          if (row) $('.st', row).textContent = 'Gemini ไม่ว่าง/ติดโควตา รอ ' + r.retryAfter + ' วินาทีแล้วอ่านต่อ…';
+          return new Promise(function (res) { setTimeout(res, r.retryAfter * 1000); }).then(step);
+        }
+        if (row && r.pageCount) $('i', row).style.width = Math.min(100, Math.round((r.cursor - 1) / r.pageCount * 100)) + '%';
+        if (row) $('.st', row).textContent = r.error ? 'อ่านไม่ได้' : r.done ? 'เสร็จ' : 'กำลังอ่าน หน้า ' + (r.cursor - 1) + '/' + (r.pageCount || '?');
+        if (!r.done) return step();
+      });
+    };
+    return step();
+  },
+  refresh: function () {
+    var self = this;
+    api('listSources').then(function (list) {
+      self.sources = list;
+      var st = { 'new': 'ยังไม่อ่าน', reading: 'อ่านค้างไว้', done: 'เสร็จ', error: 'อ่านไม่ได้' };
+      $('#inList').innerHTML = list.length ? list.map(function (s) {
+        var pct = s.pageCount ? Math.min(100, Math.round((s.cursor - 1) / s.pageCount * 100)) : 0;
+        return '<div class="item" id="src-' + s.id + '"><div class="row"><div class="grow"><b>' + esc(s.name) + '</b><br>' +
+          '<span class="tag">' + (PART_SHORT[s.part] || 'ไม่ระบุภาค') + '</span><span class="tag ' + (s.status === 'error' ? 'warn' : '') + ' st">' + st[s.status] + '</span>' +
+          '<span class="muted">ฎีกา ' + s.caseCount + ' เรื่อง</span></div>' +
+          (s.status === 'new' || s.status === 'reading' ? '<button class="btn alt sm" data-read="' + s.id + '">อ่าน</button>' : '') +
+          (s.status === 'error' ? '<button class="btn alt sm" data-retry="' + s.id + '">ลองใหม่</button>' : '') + '</div>' +
+          '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+          (s.error ? '<div class="muted">' + esc(s.error) + '</div>' : '') + '</div>';
+      }).join('') : '<p class="muted">ยังไม่มีไฟล์ กด "คัดลอก" หรือ "ค้นหาไฟล์ PDF ใหม่"</p>';
+      $all('[data-read]').forEach(function (b) {
+        b.onclick = function () {
+          if (self.busy) return toast('กำลังอ่านไฟล์อยู่ รอให้เสร็จก่อน');
+          self.setBusy(true);
+          self.readSource(b.dataset.read).catch(fail).then(function () { self.setBusy(false); self.refresh(); });
+        };
+      });
+      $all('[data-retry]').forEach(function (b) {
+        b.onclick = function () { api('retrySource', b.dataset.retry).then(function () { self.refresh(); }).catch(fail); };
+      });
+      if (self.busy) self.setBusy(true);
+    }).catch(fail);
+  },
+});
+</script>

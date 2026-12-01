@@ -1,0 +1,72 @@
+<script>
+App.register('review', {
+  kind: 'mcq',
+  open: function (root) {
+    var self = this;
+    root.innerHTML = '<h2>ตรวจข้อสอบก่อนใช้งาน</h2>' +
+      '<p class="muted">ข้อที่ AI ร่างจะใช้ฝึกได้หลังคุณกดยืนยัน แก้ข้อความได้โดยแตะที่ข้อความ</p>' +
+      '<div class="chips" id="rvKinds">' + [['mcq', 'ปรนัย'], ['essay', 'เขียนตอบ'], ['case', 'การ์ดฎีกา'], ['flashcard', 'แฟลชการ์ด']].map(function (k) {
+        return '<span class="chip' + (k[0] === self.kind ? ' on' : '') + '" data-k="' + k[0] + '">' + k[1] + '</span>';
+      }).join('') + '</div>' +
+      '<div class="row" style="margin:10px 0"><label style="margin:0"><input type="checkbox" id="rvAll"> เลือกทั้งหมด</label><span class="grow"></span>' +
+      '<button class="btn alt sm" id="rvReject">ทิ้งที่เลือก</button><button class="btn sm" id="rvOk">ยืนยันที่เลือก</button></div>' +
+      '<div id="rvList"></div>';
+    $all('#rvKinds .chip').forEach(function (c) { c.onclick = function () { self.kind = c.dataset.k; self.open(root); }; });
+    $('#rvAll').onchange = function (e) { $all('.rvSel').forEach(function (x) { x.checked = e.target.checked; }); };
+    $('#rvOk').onclick = function () { self.act('verifyItems'); };
+    $('#rvReject').onclick = function () { self.act('rejectItems'); };
+    this.load();
+  },
+  ed: function (id, field, val, multi) {
+    return '<div class="edit" contenteditable="true" data-id="' + id + '" data-f="' + field + '">' + esc(val) + '</div>';
+  },
+  load: function () {
+    var self = this, k = this.kind;
+    $('#rvList').innerHTML = '<p class="muted">กำลังโหลด…</p>';
+    api('listPending', k, 20).then(function (rows) {
+      if (!rows.length) { $('#rvList').innerHTML = '<div class="card muted">ไม่มีรายการรอตรวจ</div>'; return; }
+      $('#rvList').innerHTML = rows.map(function (r) {
+        var head = '<label class="row" style="margin:0 0 6px"><input type="checkbox" class="rvSel" value="' + r.id + '"> ';
+        var body = '';
+        if (k === 'mcq') {
+          head += '<b>ฎ.' + esc(r.dekaNo) + '</b> ' + sourceTag(r.sourceLevel) + '</label>';
+          body = '<div class="q">' + self.ed(r.id, 'question', r.question) + '</div>' +
+            r.options.map(function (o, i) { return '<div class="row"><span class="tag' + (i === r.answerIndex ? ' ok' : '') + '">' + 'กขคง'[i] + (i === r.answerIndex ? ' ✓' : '') + '</span><div class="grow">' + self.ed(r.id, 'options.' + i, o) + '</div></div>'; }).join('') +
+            '<label>คำอธิบาย</label>' + self.ed(r.id, 'explanation', r.explanation) +
+            '<label>ศาลวินิจฉัย (จากการ์ดฎีกา)</label><div class="muted">' + esc(r.ruling) + '</div>';
+        } else if (k === 'essay') {
+          head += '<b>ฎ.' + esc(r.dekaNo) + '</b> ' + sourceTag(r.sourceLevel) + '</label>';
+          body = '<label>โจทย์</label>' + self.ed(r.id, 'prompt', r.prompt) + '<label>ธงคำตอบ</label>' + self.ed(r.id, 'modelAnswer', r.modelAnswer) +
+            '<div class="muted">มาตราที่ต้องอ้าง: ' + esc((r.keySections || []).join(', ')) + '</div>';
+        } else if (k === 'case') {
+          head += '<b>ฎ.' + esc(r.dekaNo) + '</b> ' + sourceTag(r.sourceLevel) + ' <span class="tag">' + (PART_SHORT[r.part] || '') + '</span></label>';
+          body = ['facts', 'issue', 'ruling', 'principle'].map(function (f) {
+            return '<label>' + { facts: 'ข้อเท็จจริงย่อ', issue: 'ประเด็น', ruling: 'ศาลวินิจฉัย', principle: 'หลักจำ' }[f] + '</label>' + self.ed(r.id, f, r[f]);
+          }).join('') + '<div class="muted">มาตรา: ' + esc((r.sections || []).join(', ')) + '</div>';
+        } else {
+          head += '<b>มาตรา ' + esc(r.section) + '</b></label>';
+          body = self.ed(r.id, 'text', r.text) + '<div class="muted">คำสำคัญ: ' + esc((r.keywords || []).join(' · ')) + '</div>';
+        }
+        return '<div class="card">' + head + body + '</div>';
+      }).join('');
+      self.rows = {}; rows.forEach(function (r) { self.rows[r.id] = r; });
+    }).catch(fail);
+  },
+  act: function (fn) {
+    var self = this;
+    var ids = $all('.rvSel').filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+    if (!ids.length) return toast('ยังไม่ได้เลือกรายการ');
+    var edits = {};
+    if (fn === 'verifyItems') $all('.edit').forEach(function (el) {
+      var id = el.dataset.id; if (ids.indexOf(id) < 0) return;
+      var f = el.dataset.f, v = el.innerText.trim(), row = self.rows[id];
+      edits[id] = edits[id] || {};
+      if (f.indexOf('options.') === 0) {
+        var opts = (edits[id].options || row.options.slice()); opts[Number(f.split('.')[1])] = v; edits[id].options = opts;
+      } else if (v !== String(row[f])) edits[id][f] = v;
+    });
+    var args = fn === 'verifyItems' ? [fn, self.kind, ids, edits] : [fn, self.kind, ids];
+    api.apply(null, args).then(function (n) { App.setPending(n); toast(fn === 'verifyItems' ? 'ยืนยันแล้ว ' + ids.length + ' ข้อ' : 'ทิ้งแล้ว'); self.load(); }).catch(fail);
+  },
+});
+</script>

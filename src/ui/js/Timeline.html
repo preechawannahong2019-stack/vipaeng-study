@@ -1,0 +1,42 @@
+<script>
+/** นับเฉพาะพยัญชนะ/สระที่ไม่ใช่วรรณยุกต์หรือสระบน-ล่าง เพื่อประมาณเวลาอ่าน */
+function baseCharCount_(s) {
+  return String(s).replace(/[ัิ-ฺ็-๎\s]/g, '').length || 1;
+}
+
+function round3_(x) { return Math.round(x * 1000) / 1000; }
+
+function buildTimeline(scenes, sceneDurations, opts) {
+  opts = Object.assign({ intro: 0, outro: 2.5 }, opts || {});
+  var t = opts.intro;
+  var outScenes = scenes.map(function (s, i) {
+    var dur = Number(sceneDurations[i]) || 0;
+    var start = t, end = t + dur;
+    var weights = s.captions.map(baseCharCount_);
+    var total = weights.reduce(function (a, b) { return a + b; }, 0);
+    var ct = start;
+    var caps = s.captions.map(function (text, k) {
+      var cs = ct; ct += dur * weights[k] / total;
+      return { text: text, start: round3_(cs), end: round3_(k === s.captions.length - 1 ? end : ct) };
+    });
+    t = end;
+    return { id: s.id, start: round3_(start), end: round3_(end), captions: caps };
+  });
+  return { total: round3_(t + opts.outro), outroStart: round3_(t), scenes: outScenes };
+}
+
+function captionAt(timeline, t) {
+  var ss = timeline.scenes;
+  for (var i = 0; i < ss.length; i++) {
+    var s = ss[i];
+    if (t >= s.start && t < s.end) {
+      var cap = null;
+      for (var k = 0; k < s.captions.length; k++) {
+        if (t >= s.captions[k].start && t < s.captions[k].end) { cap = s.captions[k].text; break; }
+      }
+      return { sceneIndex: i, sceneId: s.id, caption: cap, sceneProgress: (t - s.start) / (s.end - s.start) };
+    }
+  }
+  return { sceneIndex: ss.length, sceneId: 'outro', caption: null, sceneProgress: Math.min(1, Math.max(0, (t - timeline.outroStart) / Math.max(0.001, timeline.total - timeline.outroStart))) };
+}
+</script>
