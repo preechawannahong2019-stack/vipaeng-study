@@ -1,4 +1,6 @@
 var GEMINI_BASE_ = 'https://generativelanguage.googleapis.com';
+// base64 ขยายไฟล์ ~33% และคำขอ inline รวมต้องไม่เกิน ~20MB
+var INLINE_PDF_MAX = 14 * 1024 * 1024;
 
 function geminiCall_(model, body) {
   var url = GEMINI_BASE_ + '/v1beta/models/' + model + ':generateContent';
@@ -56,7 +58,7 @@ function geminiJson(prompt, validator, extraParts) {
 function geminiJsonWithPdf(fileId, prompt, validator) {
   var file = DriveApp.getFileById(fileId);
   var part;
-  if (file.getSize() <= 18 * 1024 * 1024) {
+  if (file.getSize() <= INLINE_PDF_MAX) {
     part = { inline_data: { mime_type: 'application/pdf', data: Utilities.base64Encode(file.getBlob().getBytes()) } };
   } else {
     part = { file_data: { mime_type: 'application/pdf', file_uri: geminiFileUri_(file) } };

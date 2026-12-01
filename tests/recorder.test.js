@@ -60,3 +60,12 @@ test('dataUrlToBase64 handles mime types containing commas', () => {
   assert.equal(g.dataUrlToBase64('data:video/mp4;codecs=avc1.42E028,opus;base64,QUJD'), 'QUJD');
   assert.equal(g.dataUrlToBase64('data:video/webm;base64,WFla'), 'WFla');
 });
+test('recordVideo uses a bitrate that keeps 90s under the 45MB Drive limit', async () => {
+  const { deps, canvas } = fakes();
+  let opt = null;
+  const MR = deps.MediaRecorder;
+  deps.MediaRecorder = class extends MR { constructor(s, o) { super(s, o); opt = o; } };
+  deps.MediaRecorder.isTypeSupported = MR.isTypeSupported;
+  await g.recordVideo({ canvas, audioUrls: [], durations: [], total: 0.05, onFrame: () => {}, onProgress: () => {}, deps });
+  assert.ok(opt.videoBitsPerSecond * 92 / 8 < 40 * 1024 * 1024, String(opt.videoBitsPerSecond));
+});

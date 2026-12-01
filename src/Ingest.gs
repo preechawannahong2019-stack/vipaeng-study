@@ -104,6 +104,16 @@ function listSources() {
 
 /* ---------- ดึงฎีกาจาก PDF ทีละช่วงหน้า ---------- */
 
+/** ข้อผิดพลาดชั่วคราว (โควตา 429, เซิร์ฟเวอร์ 5xx, หมดเวลา) — ไม่ใช่ไฟล์เสีย */
+function isTransientError_(e) {
+  return /\((429|5\d\d)\)|timed? ?out|timeout|หมดเวลา|Address unavailable|Service invoked too many times|Exceeded maximum execution/i.test(String(e && e.message));
+}
+
+function retrySource(sourceId) {
+  dbUpdate('Sources', sourceId, { status: 'reading', error: '', emptyRuns: 0 });
+  return dbGet('Sources', sourceId);
+}
+
 function mergeCase(existing, incoming, sourceId) {
   if (!existing) {
     return Object.assign({}, incoming, { sourceIds: [sourceId], sourceLevel: 'sheet', status: 'pending', fullText: '' });
@@ -134,6 +144,10 @@ function extractNextChunk(sourceId) {
   try {
     res = geminiJsonWithPdf(src.fileId, promptExtractCases(from, to), validateExtraction);
   } catch (e) {
+    if (isTransientError_(e)) {
+      dbUpdate('Sources', sourceId, { status: 'reading', error: 'รอโควตา/เครือข่าย แล้วอ่านต่ออัตโนมัติ' });
+      return { done: false, transient: true, retryAfter: 45, added: 0, merged: 0, cursor: from };
+    }
     var why = /AI_INVALID/.test(e.message) ? 'AI สรุปผลไม่สำเร็จซ้ำสองครั้ง' : e.message;
     dbUpdate('Sources', sourceId, { status: 'error', error: 'อ่านไฟล์นี้ไม่ได้ (อาจติดรหัส เป็นภาพสแกนคุณภาพต่ำ หรือใหญ่เกิน): ' + why });
     return { done: true, added: 0, merged: 0, cursor: from, error: true };
@@ -178,9 +192,16 @@ function attachFullText(caseId, text) {
     c = dbList('Cases', function (x) { return x.dekaNo === no; })[0] || { dekaNo: no, sourceIds: [], sections: [] };
   }
   var fresh = geminiJson(promptAttachFullText(c, text), validateCase);
-  var next = Object.assign({}, c, fresh, { fullText: text, sourceLevel: 'full', status: 'pending' });
-  if (c.id) dbUpdate('Cases', c.id, next); else next.id = dbInsert('Cases', next);
-  return next;
+  var next = Object.assign({}, c, fresh, { fullText: storeFullText_(fresh.dekaNo || c.dekaNo, text), sourceLevel: 'full', status: 'pending', draftError: '' });
+  if (c.id) {
+    dbUpdate('Cases', c.id, next);
+    // สรุปเปลี่ยน ข้อสอบเดิมต้องตรวจใหม่
+    ['Mcq', 'Essay'].forEach(function (t) {
+      dbList(t, function (x) { return x.caseId === c.id && x.status === 'verified'; }).forEach(function (x) { dbUpdate(t, x.id, { status: 'pending' }); });
+    });
+  } else next.id = dbInsert('Cases', next);
+  next.fullText = text;
+  return { id: next.id, dekaNo: next.dekaNo };
 }
 
 /* ---------- ร่างข้อสอบ ---------- */
@@ -197,12 +218,17 @@ function draftItems(caseId) {
 function draftNextBatch(n) {
   var has = {};
   dbList('Mcq').forEach(function (m) { has[m.caseId] = true; });
-  var todo = dbList('Cases', function (c) { return !has[c.id]; });
-  var t0 = Date.now(), done = 0, errors = [];
+  var todo = dbList('Cases', function (c) { return !has[c.id] && c.status !== 'rejected' && !c.draftError; });
+  var t0 = Date.now(), done = 0, ok = 0, errors = [];
   for (var i = 0; i < todo.length && done < (n || 5) && Date.now() - t0 < TIME_BUDGET_MS; i++) {
-    try { draftItems(todo[i].id); done++; } catch (e) { errors.push(todo[i].dekaNo + ': ' + e.message); done++; }
+    done++;
+    try { draftItems(todo[i].id); ok++; }
+    catch (e) {
+      errors.push('ฎ.' + todo[i].dekaNo + ': ' + e.message);
+      if (!isTransientError_(e)) dbUpdate('Cases', todo[i].id, { draftError: e.message.slice(0, 300) });
+    }
   }
-  return { drafted: done, remaining: Math.max(0, todo.length - done), errors: errors };
+  return { drafted: ok, remaining: Math.max(0, todo.length - done), errors: errors };
 }
 
 function draftFlashcards(codeFileId, n) {

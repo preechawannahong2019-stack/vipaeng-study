@@ -36,19 +36,26 @@ App.register('ingest', {
       loop().catch(fail).then(function () { ev.target.disabled = false; });
     };
     $('#inReg').onclick = function () { api('registerSources').then(function (n) { toast('พบ PDF ใหม่ ' + n + ' ไฟล์'); self.refresh(); }).catch(fail); };
-    $('#inAll').onclick = function (ev) {
-      ev.target.disabled = true;
+    $('#inAll').onclick = function () {
+      if (self.busy) return toast('กำลังอ่านไฟล์อยู่ รอให้เสร็จก่อน');
+      self.setBusy(true);
       var todo = (self.sources || []).filter(function (s) { return s.status === 'new' || s.status === 'reading'; });
+      var failed = 0;
       var chain = Promise.resolve();
-      todo.forEach(function (s) { chain = chain.then(function () { return self.readSource(s.id); }); });
-      chain.catch(fail).then(function () { ev.target.disabled = false; toast('อ่านครบแล้ว'); self.refresh(); });
+      todo.forEach(function (s) {
+        chain = chain.then(function () {
+          return self.readSource(s.id).catch(function (e) { failed++; console.error(s.name, e); });
+        });
+      });
+      chain.then(function () { self.setBusy(false); toast(failed ? 'อ่านเสร็จ แต่มี ' + failed + ' ไฟล์ที่ขัดข้อง กด "อ่าน" เพื่ออ่านต่อ' : 'อ่านครบแล้ว', 5000); self.refresh(); });
     };
     $('#inDraft').onclick = function (ev) {
       ev.target.disabled = true;
       var loop = function () {
         return api('draftNextBatch', 4).then(function (r) {
           $('#inDraftMsg').textContent = 'เหลืออีก ' + r.remaining + ' เรื่อง';
-          if (r.errors.length) console.warn(r.errors);
+          if (r.errors.length) { self.draftErrors = (self.draftErrors || []).concat(r.errors); toast('ร่างไม่สำเร็จ ' + self.draftErrors.length + ' เรื่อง (ดูรายการด้านล่าง)', 4000);
+            $('#inDraftMsg').insertAdjacentHTML('afterend', '<div class="muted">' + r.errors.map(esc).join('<br>') + '</div>'); }
           if (r.remaining > 0) return loop();
         });
       };
@@ -69,11 +76,19 @@ App.register('ingest', {
     };
     this.refresh();
   },
+  setBusy: function (on) {
+    this.busy = on;
+    $all('[data-read],[data-retry],#inAll,#inReg').forEach(function (b) { b.disabled = on; });
+  },
   readSource: function (id) {
     var self = this;
     var row = $('#src-' + id);
     var step = function () {
       return api('extractNextChunk', id).then(function (r) {
+        if (r.transient) {
+          if (row) $('.st', row).textContent = 'Gemini ไม่ว่าง/ติดโควตา รอ ' + r.retryAfter + ' วินาทีแล้วอ่านต่อ…';
+          return new Promise(function (res) { setTimeout(res, r.retryAfter * 1000); }).then(step);
+        }
         if (row && r.pageCount) $('i', row).style.width = Math.min(100, Math.round((r.cursor - 1) / r.pageCount * 100)) + '%';
         if (row) $('.st', row).textContent = r.error ? 'อ่านไม่ได้' : r.done ? 'เสร็จ' : 'กำลังอ่าน หน้า ' + (r.cursor - 1) + '/' + (r.pageCount || '?');
         if (!r.done) return step();
@@ -91,13 +106,22 @@ App.register('ingest', {
         return '<div class="item" id="src-' + s.id + '"><div class="row"><div class="grow"><b>' + esc(s.name) + '</b><br>' +
           '<span class="tag">' + (PART_SHORT[s.part] || 'ไม่ระบุภาค') + '</span><span class="tag ' + (s.status === 'error' ? 'warn' : '') + ' st">' + st[s.status] + '</span>' +
           '<span class="muted">ฎีกา ' + s.caseCount + ' เรื่อง</span></div>' +
-          (s.status === 'new' || s.status === 'reading' ? '<button class="btn alt sm" data-read="' + s.id + '">อ่าน</button>' : '') + '</div>' +
+          (s.status === 'new' || s.status === 'reading' ? '<button class="btn alt sm" data-read="' + s.id + '">อ่าน</button>' : '') +
+          (s.status === 'error' ? '<button class="btn alt sm" data-retry="' + s.id + '">ลองใหม่</button>' : '') + '</div>' +
           '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
           (s.error ? '<div class="muted">' + esc(s.error) + '</div>' : '') + '</div>';
       }).join('') : '<p class="muted">ยังไม่มีไฟล์ กด "คัดลอก" หรือ "ค้นหาไฟล์ PDF ใหม่"</p>';
       $all('[data-read]').forEach(function (b) {
-        b.onclick = function () { b.disabled = true; self.readSource(b.dataset.read).catch(fail).then(function () { self.refresh(); }); };
+        b.onclick = function () {
+          if (self.busy) return toast('กำลังอ่านไฟล์อยู่ รอให้เสร็จก่อน');
+          self.setBusy(true);
+          self.readSource(b.dataset.read).catch(fail).then(function () { self.setBusy(false); self.refresh(); });
+        };
       });
+      $all('[data-retry]').forEach(function (b) {
+        b.onclick = function () { api('retrySource', b.dataset.retry).then(function () { self.refresh(); }).catch(fail); };
+      });
+      if (self.busy) self.setBusy(true);
     }).catch(fail);
   },
 });

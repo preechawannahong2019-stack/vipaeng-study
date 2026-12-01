@@ -39,7 +39,7 @@ App.register('practice', {
   showMcq: function () {
     var self = this, it = self.items[self.i];
     self.root.innerHTML = '<div class="row">' + self.backBtn + '<span class="grow"></span><span class="muted">' + self.title + ' ข้อ ' + (self.i + 1) + '/' + self.items.length + '</span></div>' +
-      '<div class="card"><div><span class="tag">' + (PART_SHORT[it.part] || '') + (it.category ? ' · ' + esc(it.category) : '') + '</span>' + sourceTag(it.sourceLevel) + '</div>' +
+      '<div class="card"><div><span class="tag">' + (PART_SHORT[it.part] || '') + (it.category ? ' · ' + esc(it.category) : '') + '</span>' + sourceTag(it.sourceLevel) + (it.caseVerified ? '' : '<span class="tag warn">การ์ดฎีกายังไม่ตรวจ</span>') + '</div>' +
       '<div class="muted">ฎ.' + esc(it.dekaNo) + (it.sections.length ? ' · ม.' + esc(it.sections.join(', ')) : '') + '</div>' +
       '<div class="facts">' + esc(it.facts) + '</div><div class="q">' + esc(it.question) + '</div>' +
       it.options.map(function (o, k) { return '<button class="opt" data-k="' + k + '">' + esc(o) + '</button>'; }).join('') +

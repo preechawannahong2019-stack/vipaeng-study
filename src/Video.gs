@@ -21,6 +21,7 @@ function startVideo(caseId) {
   var c = dbGet('Cases', caseId);
   if (!c) throw new Error('ไม่พบฎีกา');
   if (!c.fullText || !String(c.fullText).trim()) return { needFullText: true, caseId: caseId, dekaNo: c.dekaNo };
+  c.fullText = loadFullText_(c.fullText);
   var script = geminiJson(promptVideoScript(c), validateScript);
   var videoId = dbInsert('Videos', { caseId: caseId, script: script, audioIds: [], durations: [], postText: script.postText, status: 'script' });
   return { videoId: videoId, script: script, dekaNo: c.dekaNo };

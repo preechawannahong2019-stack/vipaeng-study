@@ -7,12 +7,15 @@ function makeSheet(name) {
     getName: () => name,
     getLastRow: () => rows.length,
     getLastColumn: () => width(),
+    getMaxRows: () => 1000,
+    _formats: [],
     appendRow: (r) => { rows.push(r.slice()); return sheet; },
     getDataRange: () => sheet.getRange(1, 1, Math.max(rows.length, 1), Math.max(width(), 1)),
     getRange: (r, c, nr = 1, nc = 1) => ({
       getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (rows[r - 1 + i] || [])[c - 1 + j] ?? '')),
       setValues: (vals) => { vals.forEach((row, i) => { const R = rows[r - 1 + i] || (rows[r - 1 + i] = []); row.forEach((v, j) => { R[c - 1 + j] = v; }); }); },
       setFontWeight: () => {},
+      setNumberFormat: (f) => { sheet._formats.push({ r, c, nr, nc, f }); },
     }),
     setFrozenRows: () => {},
   };
@@ -32,6 +35,7 @@ function makeGas() {
   const props = {};
   const books = {};
   let uuid = 0;
+  const locks = { held: 0, calls: 0 };
   return {
     PropertiesService: { getScriptProperties: () => ({
       getProperty: (k) => (k in props ? props[k] : null),
@@ -45,6 +49,8 @@ function makeGas() {
       openById: (id) => books[id],
     },
     Utilities: { getUuid: () => 'id-' + (++uuid) },
+    LockService: { getScriptLock: () => ({ waitLock: () => { locks.held++; locks.calls++; }, releaseLock: () => { locks.held--; } }) },
+    _locks: locks,
     _props: props,
   };
 }

@@ -38,7 +38,7 @@ function recordVideo(o) {
       var tracks = o.canvas.captureStream(30).getVideoTracks().concat(dest.stream.getAudioTracks());
       var stream = new d.MediaStream(tracks);
       var mime = pickMime(d.MediaRecorder);
-      var rec = new d.MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6000000, audioBitsPerSecond: 128000 } : {});
+      var rec = new d.MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2500000, audioBitsPerSecond: 128000 } : {});
       var chunks = [];
       var aborted = null, finished = false;
       var sources = [];

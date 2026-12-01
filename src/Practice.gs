@@ -21,6 +21,7 @@ function getMcqBatch(opts) {
   var pool = dbList('Mcq', function (m) {
     if (m.status !== 'verified') return false;
     var c = cases[m.caseId];
+    if (!c || c.status === 'rejected') return false;
     return !opts.part || (c && String(c.part) === String(opts.part));
   });
   if (opts.mode === 'review') {
@@ -33,7 +34,7 @@ function getMcqBatch(opts) {
   return pool.slice(0, opts.n || 20).map(function (m) {
     var c = cases[m.caseId] || {};
     var s = shuffleMcq(m);
-    return { id: m.id, caseId: m.caseId, question: s.question, options: s.options, dekaNo: c.dekaNo, sections: c.sections || [], part: String(c.part || ''), category: c.category || '', facts: c.facts, sourceLevel: c.sourceLevel || 'sheet' };
+    return { id: m.id, caseId: m.caseId, question: s.question, options: s.options, dekaNo: c.dekaNo, sections: c.sections || [], part: String(c.part || ''), category: c.category || '', facts: c.facts, sourceLevel: c.sourceLevel || 'sheet', caseVerified: c.status === 'verified' };
   });
 }
 
@@ -43,7 +44,7 @@ function submitMcq(mcqId, choiceText) {
   var answerText = m.options[m.answerIndex];
   var correct = String(choiceText) === String(answerText);
   recordAttempt_('mcq', mcqId, correct, null, c.part);
-  return { correct: correct, answerText: answerText, explanation: m.explanation, ruling: c.ruling, principle: c.principle, caseId: m.caseId, hasFullText: !!c.fullText };
+  return { correct: correct, answerText: answerText, explanation: m.explanation, ruling: c.ruling, principle: c.principle, caseId: m.caseId, hasFullText: !!c.fullText, caseVerified: c.status === 'verified' };
 }
 
 function getEssay(opts) {
@@ -53,7 +54,7 @@ function getEssay(opts) {
   dbList('Attempts', function (a) { return a.mode === 'essay'; }).forEach(function (a) { tried[a.itemId] = true; });
   var pool = dbList('Essay', function (e) {
     var c = cases[e.caseId];
-    return e.status === 'verified' && (!opts.part || (c && String(c.part) === String(opts.part)));
+    return e.status === 'verified' && c && c.status !== 'rejected' && (!opts.part || (c && String(c.part) === String(opts.part)));
   });
   if (!pool.length) return null;
   var fresh = pool.filter(function (e) { return !tried[e.id]; });
