@@ -97,7 +97,7 @@ App.register('video', {
             e2.target.disabled = true; e2.target.textContent = 'กำลังบันทึก…';
             var fr = new FileReader();
             fr.onload = function () {
-              api('saveVideoFile', self.videoId, String(fr.result).split(',')[1], blob.type).then(function (r) {
+              api('saveVideoFile', self.videoId, dataUrlToBase64(fr.result), blob.type).then(function (r) {
                 e2.target.outerHTML = '<a class="btn alt" target="_blank" href="' + r.url + '">เปิดใน Drive</a>';
               }).catch(function (er) { fail(er); e2.target.disabled = false; e2.target.textContent = 'บันทึกลง Drive'; });
             };

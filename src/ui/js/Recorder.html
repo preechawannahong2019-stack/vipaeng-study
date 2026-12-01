@@ -1,1 +1,77 @@
-<script></script>
+<script>
+var MIME_PREFS = [
+  'video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E028,mp4a.40.2',
+  'video/mp4;codecs=avc1.640028,opus', 'video/mp4;codecs=avc1.42E028,opus',
+  'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm',
+];
+
+/** ตัด base64 ออกจาก data URL (mime อาจมีเครื่องหมายจุลภาค เช่น codecs=avc1,opus) */
+function dataUrlToBase64(url) {
+  var s = String(url);
+  var i = s.indexOf(';base64,');
+  return i >= 0 ? s.slice(i + 8) : s.slice(s.indexOf(',') + 1);
+}
+
+function pickMime(MR) {
+  MR = MR || window.MediaRecorder;
+  for (var i = 0; i < MIME_PREFS.length; i++) if (MR.isTypeSupported(MIME_PREFS[i])) return MIME_PREFS[i];
+  return '';
+}
+
+/**
+ * เล่นเสียงทุกช่วงต่อกันผ่าน WebAudio + วาดเฟรมบน canvas แล้วอัดด้วย MediaRecorder
+ * ซ่อนแท็บระหว่างอัด → หยุดและ reject Error('TAB_HIDDEN')
+ */
+function recordVideo(o) {
+  var d = o.deps || window;
+  var doc = d.document;
+  if (doc.hidden) return Promise.reject(new Error('TAB_HIDDEN'));
+  var AC = d.AudioContext || d.webkitAudioContext;
+  var ac = new AC();
+  return Promise.all(o.audioUrls.map(function (u) {
+    return d.fetch(u).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return ac.decodeAudioData(b); });
+  })).then(function (buffers) {
+    return (ac.resume ? ac.resume() : Promise.resolve()).then(function () { return buffers; });
+  }).then(function (buffers) {
+    return new Promise(function (resolve, reject) {
+      var dest = ac.createMediaStreamDestination();
+      var tracks = o.canvas.captureStream(30).getVideoTracks().concat(dest.stream.getAudioTracks());
+      var stream = new d.MediaStream(tracks);
+      var mime = pickMime(d.MediaRecorder);
+      var rec = new d.MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6000000, audioBitsPerSecond: 128000 } : {});
+      var chunks = [];
+      var aborted = null, finished = false;
+      var sources = [];
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        doc.removeEventListener('visibilitychange', onVis);
+        sources.forEach(function (s) { try { s.stop(); } catch (e) { /* หยุดไปแล้ว */ } });
+        if (ac.close) ac.close();
+        if (aborted) reject(aborted);
+        else resolve(new d.Blob(chunks, { type: mime || 'video/webm' }));
+      };
+      function onVis() { if (doc.hidden && !finished) { aborted = new Error('TAB_HIDDEN'); finished = true; rec.stop(); } }
+      doc.addEventListener('visibilitychange', onVis);
+
+      o.onFrame(0);
+      rec.start(250);
+      var t0 = ac.currentTime + 0.15;
+      var at = t0;
+      buffers.forEach(function (buf, i) {
+        var src = ac.createBufferSource();
+        src.buffer = buf; src.connect(dest); src.start(at);
+        sources.push(src);
+        at += Number(o.durations[i]) || buf.duration || 0;
+      });
+      (function tick() {
+        if (finished) return;
+        var t = Math.max(0, ac.currentTime - t0);
+        o.onFrame(t);
+        o.onProgress(t);
+        if (t >= o.total) { finished = true; setTimeout(function () { rec.stop(); }, 120); return; }
+        d.requestAnimationFrame(tick);
+      })();
+    });
+  });
+}
+</script>

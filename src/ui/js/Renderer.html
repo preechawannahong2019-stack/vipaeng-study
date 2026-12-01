@@ -1,1 +1,199 @@
-<script></script>
+<script>
+var R_ = { W: 1080, H: 1920, bg: '#1F3B2D', bg2: '#2C5240', y: '#F5C542', w: '#FFFFFF', mute: 'rgba(255,255,255,.55)' };
+var STEP_LABELS_ = ['เปิดคดี', 'ข้อเท็จจริง', 'ประเด็น', 'ศาลวินิจฉัย', 'หลักจำ'];
+
+function preloadAssets() {
+  var fontsReady = (document.fonts && document.fonts.load)
+    ? Promise.all(['700 80px Kanit', '600 56px Kanit', '600 58px Sarabun', '400 34px Sarabun'].map(function (f) { return document.fonts.load(f, 'ฎีกาทดสอบ'); }))
+    : Promise.resolve();
+  var imgs = {};
+  var loads = Object.keys(CHARACTERS).map(function (id) {
+    return new Promise(function (res) {
+      var im = new Image();
+      im.onload = function () { imgs[id] = im; res(); };
+      im.onerror = function () { res(); };
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(CHARACTERS[id]);
+    });
+  });
+  return Promise.all([fontsReady].concat(loads)).then(function () { return imgs; });
+}
+
+function ease_(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
+
+function roundRect_(c, x, y, w, h, r) {
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+
+/** ตัดบรรทัดภาษาไทยตามคำ (Intl.Segmenter) ให้กว้างไม่เกิน maxW */
+function wrapThai_(c, text, maxW) {
+  var words = (typeof Intl !== 'undefined' && Intl.Segmenter)
+    ? Array.from(new Intl.Segmenter('th', { granularity: 'word' }).segment(text), function (s) { return s.segment; })
+    : String(text).split('');
+  var lines = [], cur = '';
+  words.forEach(function (w) {
+    if (c.measureText(cur + w).width > maxW && cur) { lines.push(cur.trim()); cur = w.trimStart(); }
+    else cur += w;
+  });
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+
+function drawBackground_(c) {
+  c.fillStyle = R_.bg; c.fillRect(0, 0, R_.W, R_.H);
+  var g = c.createRadialGradient(R_.W / 2, R_.H * 0.42, 100, R_.W / 2, R_.H * 0.42, 1100);
+  g.addColorStop(0, 'rgba(255,255,255,0.06)'); g.addColorStop(1, 'rgba(0,0,0,0.18)');
+  c.fillStyle = g; c.fillRect(0, 0, R_.W, R_.H);
+  c.fillStyle = 'rgba(255,255,255,0.035)';
+  for (var i = 0; i < 160; i++) { var x = (i * 733) % R_.W, y = (i * 1277) % R_.H; c.fillRect(x, y, 3 + (i % 4), 2); }
+}
+
+function drawSteps_(c, idx, progress) {
+  var x0 = 70, gap = 14, w = (R_.W - 140 - gap * 4) / 5, y = 70;
+  for (var i = 0; i < 5; i++) {
+    var x = x0 + i * (w + gap);
+    c.fillStyle = 'rgba(255,255,255,0.18)'; roundRect_(c, x, y, w, 10, 5); c.fill();
+    var f = i < idx ? 1 : i === idx ? progress : 0;
+    if (f > 0) { c.fillStyle = i <= idx ? R_.y : R_.w; roundRect_(c, x, y, Math.max(10, w * f), 10, 5); c.fill(); }
+    c.font = '400 26px Sarabun'; c.textAlign = 'center';
+    c.fillStyle = i === idx ? R_.y : R_.mute; c.fillText(STEP_LABELS_[i], x + w / 2, y + 50);
+  }
+}
+
+function drawBrand_(c, bundle) {
+  c.textAlign = 'left';
+  c.fillStyle = R_.y; c.beginPath(); c.arc(100, 190, 30, 0, Math.PI * 2); c.fill();
+  c.fillStyle = R_.bg; c.font = '700 34px Kanit'; c.textAlign = 'center'; c.fillText('ฎ', 100, 202);
+  c.textAlign = 'left'; c.fillStyle = R_.w; c.font = '600 34px Kanit'; c.fillText(bundle.settings.brandName, 145, 202);
+  var tag = bundle.sections && bundle.sections.length ? 'ม.' + bundle.sections.slice(0, 2).join(', ') : 'ฎ.' + bundle.dekaNo;
+  c.font = '600 30px Kanit';
+  var tw = c.measureText(tag).width + 44;
+  c.strokeStyle = R_.y; c.lineWidth = 3; roundRect_(c, R_.W - 70 - tw, 162, tw, 56, 28); c.stroke();
+  c.fillStyle = R_.y; c.textAlign = 'center'; c.fillText(tag, R_.W - 70 - tw / 2, 200);
+}
+
+/** หัวข้อพร้อมคำไฮไลต์ (พื้นเหลือง ตัวอักษรเขียว) */
+function drawTitle_(c, title, highlight, y, alpha) {
+  c.save(); c.globalAlpha = alpha;
+  var size = 92;
+  c.font = '700 ' + size + 'px Kanit';
+  var lines = [title];
+  while (c.measureText(title).width > R_.W - 140 && size > 64) { size -= 4; c.font = '700 ' + size + 'px Kanit'; }
+  if (c.measureText(title).width > R_.W - 140) lines = wrapThai_(c, title, R_.W - 140);
+  var lh = size * 1.25;
+  lines.forEach(function (line, li) {
+    var ly = y + li * lh;
+    var parts = highlight && line.indexOf(highlight) >= 0 ? [line.slice(0, line.indexOf(highlight)), highlight, line.slice(line.indexOf(highlight) + highlight.length)] : [line, '', ''];
+    var total = parts.reduce(function (a, p, i) { return a + c.measureText(p).width + (i === 1 && p ? 24 : 0); }, 0);
+    var x = (R_.W - total) / 2;
+    c.textAlign = 'left';
+    parts.forEach(function (p, i) {
+      if (!p) return;
+      var w = c.measureText(p).width;
+      if (i === 1) {
+        c.fillStyle = R_.y; roundRect_(c, x, ly - size * 0.92, w + 24, size * 1.18, 14); c.fill();
+        c.fillStyle = R_.bg; c.fillText(p, x + 12, ly); x += w + 24;
+      } else { c.fillStyle = R_.w; c.fillText(p, x, ly); x += w; }
+    });
+  });
+  c.restore();
+  return lines.length * lh;
+}
+
+function drawChar_(c, assets, id, cx, cy, size, alpha, label) {
+  var im = assets[id];
+  if (!im) return;
+  c.save(); c.globalAlpha = alpha;
+  c.drawImage(im, cx - size / 2, cy - size / 2 + (1 - alpha) * 40, size, size);
+  if (label) {
+    c.font = '600 32px Kanit'; var tw = c.measureText(label).width + 40;
+    c.fillStyle = R_.bg; c.strokeStyle = R_.w; c.lineWidth = 3;
+    roundRect_(c, cx - tw / 2, cy + size / 2 + 4, tw, 50, 25); c.fill(); c.stroke();
+    c.fillStyle = R_.w; c.textAlign = 'center'; c.fillText(label, cx, cy + size / 2 + 40);
+  }
+  c.restore();
+}
+
+function drawScene_(c, scene, assets, p, bundle) {
+  var box = { x: 80, y: 700, w: R_.W - 160, h: 640 };
+  c.save(); c.setLineDash([18, 14]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 4;
+  roundRect_(c, box.x, box.y, box.w, box.h, 36); c.stroke(); c.restore();
+  var chars = (scene.characters || []).slice(0, 3);
+  var cx = R_.W / 2, cy = box.y + box.h / 2 - 30;
+  var a = function (delay) { return ease_((p - delay) / 0.12); };
+  if (scene.template === 'question') {
+    c.save(); c.globalAlpha = a(0); c.fillStyle = R_.y; c.beginPath(); c.arc(cx + 250, box.y + 150, 80, 0, Math.PI * 2); c.fill();
+    c.fillStyle = R_.bg; c.font = '700 120px Kanit'; c.textAlign = 'center'; c.fillText('?', cx + 250, box.y + 192); c.restore();
+    chars.forEach(function (id, i) { drawChar_(c, assets, id, cx - 260 + i * 260, cy + 60, 260, a(0.05 + i * 0.06), CHARACTER_LABELS[id]); });
+  } else if (scene.template === 'two-party') {
+    var L = chars[0] || 'plaintiff', Rr = chars[1] || 'defendant';
+    drawChar_(c, assets, L, cx - 230, cy, 300, a(0), CHARACTER_LABELS[L]);
+    drawChar_(c, assets, Rr, cx + 230, cy, 300, a(0.1), CHARACTER_LABELS[Rr]);
+    c.save(); c.globalAlpha = a(0.2); c.strokeStyle = R_.y; c.lineWidth = 8; c.beginPath();
+    c.moveTo(cx - 60, cy); c.lineTo(cx + 60, cy); c.moveTo(cx + 35, cy - 25); c.lineTo(cx + 60, cy); c.lineTo(cx + 35, cy + 25); c.stroke(); c.restore();
+    if (chars[2]) drawChar_(c, assets, chars[2], cx, box.y + 110, 150, a(0.3));
+  } else if (scene.template === 'issue') {
+    c.save(); c.globalAlpha = a(0); c.strokeStyle = R_.w; c.lineWidth = 8; var t = Math.sin(p * 6) * 0.08;
+    c.translate(cx, box.y + 130); c.beginPath(); c.moveTo(0, -30); c.lineTo(0, 260); c.moveTo(-90, 260); c.lineTo(90, 260); c.stroke();
+    c.rotate(t); c.beginPath(); c.moveTo(-230, 0); c.lineTo(230, 0); c.stroke();
+    [-230, 230].forEach(function (x) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x - 60, 120); c.moveTo(x, 0); c.lineTo(x + 60, 120); c.stroke();
+      c.fillStyle = R_.y; c.beginPath(); c.ellipse(x, 125, 70, 18, 0, 0, Math.PI * 2); c.fill(); });
+    c.restore();
+    chars.slice(0, 2).forEach(function (id, i) { drawChar_(c, assets, id, cx + (i ? 230 : -230), box.y + 480, 200, a(0.1 + i * 0.08), CHARACTER_LABELS[id]); });
+  } else if (scene.template === 'gavel') {
+    drawChar_(c, assets, 'judge', cx, cy - 10, 380, a(0), null);
+    c.save(); c.globalAlpha = a(0.15); c.fillStyle = R_.y; c.font = '700 54px Kanit'; c.textAlign = 'center';
+    c.fillText('ศาลฎีกาวินิจฉัย', cx, box.y + box.h - 60); c.restore();
+    chars.filter(function (x) { return x !== 'judge'; }).slice(0, 2).forEach(function (id, i) { drawChar_(c, assets, id, i ? cx + 330 : cx - 330, cy + 120, 170, a(0.2 + i * 0.08)); });
+  } else {
+    c.save(); c.globalAlpha = a(0); c.fillStyle = R_.bg2; c.strokeStyle = R_.y; c.lineWidth = 6;
+    roundRect_(c, box.x + 70, box.y + 80, box.w - 140, box.h - 160, 28); c.fill(); c.stroke();
+    c.fillStyle = R_.y; c.font = '700 60px Kanit'; c.textAlign = 'center';
+    c.fillText(bundle.sections && bundle.sections.length ? 'มาตรา ' + bundle.sections.slice(0, 3).join(', ') : 'หลักจำ', cx, box.y + 190);
+    c.fillStyle = R_.w; c.font = '600 46px Sarabun';
+    wrapThai_(c, scene.title, box.w - 220).slice(0, 4).forEach(function (l, i) { c.fillText(l, cx, box.y + 300 + i * 70); });
+    c.restore();
+    if (chars[0]) drawChar_(c, assets, chars[0], box.x + box.w - 150, box.y + box.h - 150, 150, a(0.15));
+  }
+}
+
+function drawCaption_(c, text) {
+  if (!text) return;
+  c.font = '600 58px Sarabun';
+  var lines = wrapThai_(c, text, R_.W - 220).slice(0, 3);
+  var lh = 78, h = lines.length * lh + 50, y = 1440;
+  c.fillStyle = 'rgba(0,0,0,0.35)'; roundRect_(c, 70, y, R_.W - 140, h, 30); c.fill();
+  c.fillStyle = R_.w; c.textAlign = 'center';
+  lines.forEach(function (l, i) { c.fillText(l, R_.W / 2, y + 25 + lh * (i + 0.78)); });
+}
+
+function drawOutro_(c, bundle, p) {
+  c.save(); c.globalAlpha = ease_(p / 0.3);
+  c.fillStyle = R_.y; c.beginPath(); c.arc(R_.W / 2, 720, 90, 0, Math.PI * 2); c.fill();
+  c.fillStyle = R_.bg; c.font = '700 110px Kanit'; c.textAlign = 'center'; c.fillText('ฎ', R_.W / 2, 758);
+  c.fillStyle = R_.w; c.font = '700 64px Kanit'; c.fillText(bundle.settings.brandName, R_.W / 2, 920);
+  c.font = '600 48px Kanit'; c.fillStyle = R_.y; c.fillText('ฎ.' + bundle.dekaNo, R_.W / 2, 1010);
+  if (bundle.settings.showAuthor && bundle.settings.authorLine) { c.font = '400 38px Sarabun'; c.fillStyle = R_.w; c.fillText(bundle.settings.authorLine, R_.W / 2, 1090); }
+  c.font = '400 34px Sarabun'; c.fillStyle = R_.mute;
+  c.fillText('เพื่อการศึกษา ไม่ใช่คำแนะนำทางกฎหมายสำหรับคดีจริง', R_.W / 2, 1560);
+  c.restore();
+}
+
+/** วาดเฟรม ณ เวลา t (วินาที) */
+function drawFrame(c, timeline, bundle, assets, t) {
+  drawBackground_(c);
+  var at = captionAt(timeline, t);
+  if (at.sceneId === 'outro') { drawSteps_(c, 5, 0); drawBrand_(c, bundle); drawOutro_(c, bundle, at.sceneProgress); return; }
+  var scene = bundle.script.scenes[at.sceneIndex];
+  drawSteps_(c, at.sceneIndex, at.sceneProgress);
+  drawBrand_(c, bundle);
+  var titleAlpha = ease_(at.sceneProgress / 0.08);
+  c.save(); c.globalAlpha = titleAlpha; c.font = '600 40px Kanit'; c.fillStyle = R_.y; c.textAlign = 'center';
+  c.fillText(STEP_LABELS_[at.sceneIndex], R_.W / 2, 340); c.restore();
+  drawTitle_(c, scene.title, scene.highlight, 470, titleAlpha);
+  drawScene_(c, scene, assets, at.sceneProgress, bundle);
+  drawCaption_(c, at.caption);
+  c.font = '400 30px Sarabun'; c.fillStyle = R_.mute; c.textAlign = 'center';
+  c.fillText('ฎ.' + bundle.dekaNo + ' · เพื่อการศึกษา', R_.W / 2, 1830);
+}
+</script>

@@ -14,7 +14,7 @@ function source(rel) {
 function load(...rels) {
   const last = rels[rels.length - 1];
   const globals = typeof last === 'object' ? rels.pop() : {};
-  const ctx = vm.createContext(Object.assign({ console, Math, Date, JSON }, globals));
+  const ctx = vm.createContext(Object.assign({ console, Math, Date, JSON, setTimeout, clearTimeout, Promise }, globals));
   // ทำให้ const/let ระดับบนสุดมองเห็นจากภายนอก: แปลงเป็น var
   for (const r of rels) {
     const code = source(r).replace(/^(const|let) /gm, 'var ');
