@@ -1,0 +1,45 @@
+<script>
+App.register('settings', {
+  open: function (root) {
+    var s = App.state.settings || {};
+    root.innerHTML =
+      '<h2>ตั้งค่า</h2>' +
+      '<div class="card"><h3>Gemini API</h3>' +
+      '<label>API key ' + (s.hasApiKey ? '<span class="tag ok">ตั้งค่าแล้ว</span>' : '<span class="tag warn">ยังไม่ได้ตั้งค่า</span>') + '</label>' +
+      '<input type="password" id="setKey" placeholder="' + (s.hasApiKey ? 'เว้นว่างไว้ถ้าไม่เปลี่ยน' : 'วาง API key จาก Google AI Studio') + '">' +
+      '<label>โมเดลข้อความ</label><input type="text" id="setText" value="' + esc(s.textModel) + '">' +
+      '<label>โมเดลเสียงพากย์</label><input type="text" id="setTts" value="' + esc(s.ttsModel) + '"></div>' +
+      '<div class="card"><h3>เสียงพากย์คลิป</h3>' +
+      '<label>เสียง</label><div class="row"><select id="setVoice" class="grow">' +
+      VOICES.map(function (v) { return '<option value="' + v[0] + '"' + (v[0] === s.ttsVoice ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') +
+      '</select><button class="btn alt sm" id="setPreview">▶ ฟังตัวอย่าง</button></div>' +
+      '<label>ลักษณะน้ำเสียง</label><input type="text" id="setStyle" value="' + esc(s.ttsStyle) + '">' +
+      '<audio id="setAudio" controls style="width:100%;margin-top:8px;display:none"></audio></div>' +
+      '<div class="card"><h3>ตัวตนของคลิป</h3>' +
+      '<label>ชื่อที่แสดงในคลิป</label><input type="text" id="setBrand" value="' + esc(s.brandName) + '">' +
+      '<label><input type="checkbox" id="setShowAuthor"' + (s.showAuthor ? ' checked' : '') + '> แสดงชื่อผู้จัดทำท้ายคลิป</label>' +
+      '<input type="text" id="setAuthor" placeholder="เช่น ชื่อ/ตำแหน่ง (ไม่บังคับ)" value="' + esc(s.authorLine) + '"></div>' +
+      '<button class="btn" id="setSave">บันทึก</button>';
+    $('#setSave').onclick = function () {
+      var patch = {
+        textModel: $('#setText').value.trim(), ttsModel: $('#setTts').value.trim(), ttsVoice: $('#setVoice').value,
+        ttsStyle: $('#setStyle').value.trim(), brandName: $('#setBrand').value.trim(),
+        showAuthor: $('#setShowAuthor').checked, authorLine: $('#setAuthor').value.trim(),
+      };
+      if ($('#setKey').value.trim()) patch.apiKey = $('#setKey').value.trim();
+      api('saveSettings', patch).then(function (ns) { App.state.settings = ns; toast('บันทึกแล้ว'); App.panes.settings.open(root); }).catch(fail);
+    };
+    $('#setPreview').onclick = function (ev) {
+      ev.target.disabled = true; ev.target.textContent = 'กำลังสร้างเสียง…';
+      api('previewVoice', $('#setVoice').value, $('#setStyle').value).then(function (url) {
+        var a = $('#setAudio'); a.src = url; a.style.display = 'block'; a.play();
+      }).catch(fail).then(function () { ev.target.disabled = false; ev.target.textContent = '▶ ฟังตัวอย่าง'; });
+    };
+  },
+});
+var VOICES = [
+  ['Charon', 'Charon — ชาย นุ่ม เล่าเรื่อง'], ['Orus', 'Orus — ชาย หนักแน่น'], ['Iapetus', 'Iapetus — ชาย ชัดเจน'],
+  ['Puck', 'Puck — ชาย สดใส'], ['Kore', 'Kore — หญิง หนักแน่น'], ['Aoede', 'Aoede — หญิง สบาย ๆ'],
+  ['Leda', 'Leda — หญิง อ่อนเยาว์'], ['Sulafat', 'Sulafat — หญิง อบอุ่น'],
+];
+</script>

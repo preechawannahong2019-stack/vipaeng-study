@@ -1,0 +1,48 @@
+<script>
+/** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์แบบ Promise */
+function api(name) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function (resolve, reject) {
+    google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
+      reject(new Error((e && e.message) || String(e)));
+    })[name].apply(null, args);
+  });
+}
+function $(sel, root) { return (root || document).querySelector(sel); }
+function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function toast(msg, ms) {
+  var t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('on'); }, ms || 2800);
+}
+function fail(e) { console.error(e); toast('เกิดข้อผิดพลาด: ' + e.message, 5000); }
+var PART_LABELS = { '1': 'ภาค 1 บททั่วไป', '2': 'ภาค 2 วิธีพิจารณาในศาลชั้นต้น', '3': 'ภาค 3 อุทธรณ์ฎีกา', '4': 'ภาค 4 บังคับคดี', 'ธรรมนูญ': 'พ.ร.ธ.ศาลยุติธรรม' };
+var PART_SHORT = { '1': 'ภาค 1', '2': 'ภาค 2', '3': 'ภาค 3', '4': 'ภาค 4', 'ธรรมนูญ': 'พ.ร.ธ.ศาล' };
+function sourceTag(level) {
+  return level === 'full' ? '<span class="tag ok">เทียบฉบับเต็มแล้ว</span>' : '<span class="tag warn">สรุปจากชีท ยังไม่เทียบฉบับเต็ม</span>';
+}
+
+var App = {
+  state: { settings: null },
+  panes: {},
+  register: function (name, pane) { this.panes[name] = pane; },
+  show: function (name, arg) {
+    $all('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
+    $all('.tab').forEach(function (s) { s.classList.toggle('on', s.id === 'tab-' + name); });
+    var p = this.panes[name];
+    if (p && p.open) p.open($('#tab-' + name), arg);
+    window.scrollTo(0, 0);
+  },
+  setPending: function (n) { $('#pendingBadge').textContent = n ? n : ''; },
+  start: function () {
+    var self = this;
+    $all('#tabs button').forEach(function (b) { b.onclick = function () { self.show(b.dataset.tab); }; });
+    api('getBootstrap').then(function (b) {
+      self.state.settings = b.settings;
+      self.setPending(b.pendingCount);
+      if (!b.settings.hasApiKey) { self.show('settings'); toast('กรุณาใส่ Gemini API key ก่อนใช้งาน', 4000); }
+      else self.show('practice');
+    }).catch(fail);
+  },
+};
+</script>
