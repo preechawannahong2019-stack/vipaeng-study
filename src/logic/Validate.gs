@@ -86,3 +86,44 @@ function shuffleMcq(mcq, rand) {
     answerIndex: idx.indexOf(mcq.answerIndex),
   });
 }
+
+/** ผลการอ่าน PDF หนึ่งช่วงหน้า: เก็บเฉพาะฎีกาที่ผ่านการตรวจ และนับจำนวนที่ถูกตัด */
+function validateExtraction(o) {
+  if (!o || typeof o !== 'object') return result_(['extraction: not an object']);
+  var e = [];
+  if (!(Number(o.pageCount) > 0)) e.push('pageCount: required positive number');
+  if (!Array.isArray(o.cases)) e.push('cases: must be array');
+  if (e.length) return result_(e);
+  var good = [], rejected = 0;
+  o.cases.forEach(function (c) { var r = validateCase(c); if (r.ok) good.push(r.value); else rejected++; });
+  return result_([], { pageCount: Number(o.pageCount), cases: good, rejected: rejected });
+}
+
+function validateDraft(o) {
+  if (!o || typeof o !== 'object') return result_(['draft: not an object']);
+  var m = validateMcq(o.mcq), es = validateEssay(o.essay);
+  var e = m.errors.map(function (x) { return 'mcq.' + x; }).concat(es.errors.map(function (x) { return 'essay.' + x; }));
+  return result_(e, { mcq: m.value, essay: es.value });
+}
+
+function validateGrade(o) {
+  if (!o || typeof o !== 'object') return result_(['grade: not an object']);
+  var e = [];
+  var s = Number(o.score);
+  if (!(isFinite(s) && s >= 0 && s <= 100)) e.push('score: 0-100');
+  if (typeof o.verdictCorrect !== 'boolean') e.push('verdictCorrect: boolean');
+  if (!nonEmpty_(o.feedback)) e.push('feedback: required');
+  return result_(e, Object.assign({}, o, { score: Math.round(s) }));
+}
+
+function validateFlashcards(o) {
+  if (!o || !Array.isArray(o.cards) || !o.cards.length) return result_(['cards: need at least 1']);
+  var e = [];
+  o.cards.forEach(function (c, i) {
+    if (!nonEmpty_(String(c.section || ''))) e.push('cards[' + i + '].section: required');
+    if (!nonEmpty_(c.text)) e.push('cards[' + i + '].text: required');
+    if (!Array.isArray(c.keywords) || !c.keywords.length || c.keywords.some(function (k) { return String(c.text).indexOf(k) < 0; }))
+      e.push('cards[' + i + '].keywords: each must appear in text');
+  });
+  return result_(e, { cards: o.cards.map(function (c) { return Object.assign({}, c, { section: thaiDigitsToArabic(String(c.section)).replace(/^(มาตรา|ม\.)\s*/, '').trim() }); }) });
+}
