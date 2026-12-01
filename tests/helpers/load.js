@@ -22,4 +22,5 @@ function load(...rels) {
   }
   return ctx;
 }
-module.exports = { load };
+const plain = (x) => JSON.parse(JSON.stringify(x));
+module.exports = { load, plain };
