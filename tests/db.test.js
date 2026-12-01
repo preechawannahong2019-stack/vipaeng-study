@@ -61,6 +61,6 @@ test('settings defaults', () => {
   assert.equal(s.brandName, 'ฎีกาเข้าใจง่าย · วิ.แพ่ง');
   assert.equal(s.showAuthor, false);
   assert.equal(s.ttsVoice, 'Charon');
-  assert.equal(s.textModel, 'gemini-2.5-flash');
-  assert.equal(s.ttsModel, 'gemini-2.5-flash-preview-tts');
+  assert.equal(s.textModel, 'gemini-3.8-flash');
+  assert.equal(s.ttsModel, 'gemini-3.1-flash-tts-preview');
 });

@@ -4,8 +4,8 @@ var SETTING_KEYS = {
   authorLine: ['AUTHOR_LINE', ''],
   ttsVoice: ['TTS_VOICE', 'Charon'],
   ttsStyle: ['TTS_STYLE', 'เล่าเรื่องแบบเป็นกันเอง ชัดเจน น้ำเสียงอบอุ่น'],
-  textModel: ['GEMINI_TEXT_MODEL', 'gemini-2.5-flash'],
-  ttsModel: ['GEMINI_TTS_MODEL', 'gemini-2.5-flash-preview-tts'],
+  textModel: ['GEMINI_TEXT_MODEL', 'gemini-3.8-flash'],
+  ttsModel: ['GEMINI_TTS_MODEL', 'gemini-3.1-flash-tts-preview'],
 };
 
 function getSettings() {
